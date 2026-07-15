@@ -1,0 +1,11 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Sid": "AllowCloudFrontOACReadOnly",
+    "Effect": "Allow",
+    "Principal": { "Service": "cloudfront.amazonaws.com" },
+    "Action": "s3:GetObject",
+    "Resource": "arn:aws:s3:::REPLACE_BUCKET/*",
+    "Condition": { "StringEquals": { "AWS:SourceArn": "arn:aws:cloudfront::REPLACE_ACCOUNT:distribution/REPLACE_DISTRIBUTION" } }
+  }]
+}

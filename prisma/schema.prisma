@@ -1,0 +1,230 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ROOT
+  ADMIN
+  OWNER
+}
+enum UserStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  DISABLED
+}
+enum DocumentType {
+  ID_FRONT
+  SELFIE
+}
+enum DocumentStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+enum ConsultationStatus {
+  DRAFT
+  SCHEDULED
+  OPEN
+  CLOSED
+  ARCHIVED
+}
+enum VotingMode {
+  UNINOMINAL
+  OWNERSHIP_SHARE
+}
+enum ResultsVisibility {
+  PRIVATE
+  PUBLIC_AFTER_CLOSE
+}
+enum QuestionType {
+  TEXT
+  SINGLE
+  MULTIPLE
+}
+enum LogicAction {
+  DISABLE
+  HIDE
+}
+
+model User {
+  id String @id @default(cuid()) @db.VarChar(30)
+  firstName String @db.VarChar(120)
+  lastName String @db.VarChar(120)
+  email String @unique @db.VarChar(320)
+  passwordHash String @db.VarChar(255)
+  idNumber String? @unique @db.VarChar(30)
+  phone String? @db.VarChar(40)
+  role UserRole @default(OWNER)
+  status UserStatus @default(PENDING)
+  rejectionReason String? @db.VarChar(500)
+  approvedAt DateTime?
+  approvedById String? @db.VarChar(30)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  properties Property[]
+  documents KycDocument[]
+  ballots Ballot[]
+  auditLogs AuditLog[] @relation("ActorLogs")
+  sessions AuthSession[]
+  @@index([status, role])
+  @@map("users")
+}
+
+model AuthSession {
+  id String @id @default(cuid()) @db.VarChar(30)
+  userId String @db.VarChar(30)
+  tokenHash String @unique @db.Char(64)
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, expiresAt])
+  @@map("auth_sessions")
+}
+
+model Property {
+  id String @id @default(cuid()) @db.VarChar(30)
+  ownerId String @db.VarChar(30)
+  code String @unique @db.VarChar(50)
+  ownershipShare Decimal @default(1) @db.Decimal(10,6)
+  active Boolean @default(true)
+  createdAt DateTime @default(now())
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  ballots Ballot[]
+  @@index([ownerId, active])
+  @@map("properties")
+}
+
+model KycDocument {
+  id String @id @default(cuid()) @db.VarChar(30)
+  ownerId String @db.VarChar(30)
+  type DocumentType
+  objectKey String @unique @db.VarChar(500)
+  mimeType String @db.VarChar(100)
+  sizeBytes Int
+  status DocumentStatus @default(PENDING)
+  createdAt DateTime @default(now())
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  @@index([ownerId, type])
+  @@map("kyc_documents")
+}
+
+model Consultation {
+  id String @id @default(cuid()) @db.VarChar(30)
+  title String @db.VarChar(200)
+  description String @db.Text
+  headerObjectKey String? @db.VarChar(500)
+  status ConsultationStatus @default(DRAFT)
+  votingMode VotingMode @default(UNINOMINAL)
+  resultsVisibility ResultsVisibility @default(PRIVATE)
+  startsAt DateTime
+  endsAt DateTime
+  rounds Int @default(1) @db.UnsignedTinyInt
+  currentRound Int @default(1) @db.UnsignedTinyInt
+  createdById String @db.VarChar(30)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  questions Question[]
+  ballots Ballot[]
+  @@index([status, startsAt, endsAt])
+  @@map("consultations")
+}
+
+model Question {
+  id String @id @default(cuid()) @db.VarChar(30)
+  consultationId String @db.VarChar(30)
+  position Int @db.UnsignedSmallInt
+  prompt String @db.VarChar(1000)
+  type QuestionType
+  required Boolean @default(true)
+  consultation Consultation @relation(fields: [consultationId], references: [id], onDelete: Cascade)
+  options QuestionOption[]
+  sourceRules QuestionLogic[] @relation("LogicSource")
+  targetRules QuestionLogic[] @relation("LogicTarget")
+  answers Answer[]
+  @@unique([consultationId, position])
+  @@map("questions")
+}
+
+model QuestionOption {
+  id String @id @default(cuid()) @db.VarChar(30)
+  questionId String @db.VarChar(30)
+  position Int @db.UnsignedSmallInt
+  label String @db.VarChar(250)
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  triggers QuestionLogic[]
+  answers AnswerOption[]
+  @@unique([questionId, position])
+  @@map("question_options")
+}
+
+model QuestionLogic {
+  id String @id @default(cuid()) @db.VarChar(30)
+  sourceQuestionId String @db.VarChar(30)
+  triggerOptionId String @db.VarChar(30)
+  targetQuestionId String @db.VarChar(30)
+  action LogicAction @default(DISABLE)
+  sourceQuestion Question @relation("LogicSource", fields: [sourceQuestionId], references: [id], onDelete: Cascade)
+  triggerOption QuestionOption @relation(fields: [triggerOptionId], references: [id], onDelete: Cascade)
+  targetQuestion Question @relation("LogicTarget", fields: [targetQuestionId], references: [id], onDelete: Cascade)
+  @@unique([triggerOptionId, targetQuestionId])
+  @@map("question_logic")
+}
+
+model Ballot {
+  id String @id @default(cuid()) @db.VarChar(30)
+  consultationId String @db.VarChar(30)
+  propertyId String @db.VarChar(30)
+  submittedById String @db.VarChar(30)
+  round Int @db.UnsignedTinyInt
+  weight Decimal @db.Decimal(10,6)
+  submittedAt DateTime @default(now())
+  consultation Consultation @relation(fields: [consultationId], references: [id], onDelete: Restrict)
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  submittedBy User @relation(fields: [submittedById], references: [id], onDelete: Restrict)
+  answers Answer[]
+  @@unique([consultationId, propertyId, round])
+  @@index([submittedById, submittedAt])
+  @@map("ballots")
+}
+
+model Answer {
+  id String @id @default(cuid()) @db.VarChar(30)
+  ballotId String @db.VarChar(30)
+  questionId String @db.VarChar(30)
+  textValue String? @db.Text
+  ballot Ballot @relation(fields: [ballotId], references: [id], onDelete: Cascade)
+  question Question @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  selectedOptions AnswerOption[]
+  @@unique([ballotId, questionId])
+  @@map("answers")
+}
+
+model AnswerOption {
+  answerId String @db.VarChar(30)
+  optionId String @db.VarChar(30)
+  answer Answer @relation(fields: [answerId], references: [id], onDelete: Cascade)
+  option QuestionOption @relation(fields: [optionId], references: [id], onDelete: Restrict)
+  @@id([answerId, optionId])
+  @@map("answer_options")
+}
+
+model AuditLog {
+  id BigInt @id @default(autoincrement())
+  actorId String? @db.VarChar(30)
+  action String @db.VarChar(100)
+  entityType String @db.VarChar(100)
+  entityId String @db.VarChar(50)
+  metadata Json?
+  ipAddress String? @db.VarChar(64)
+  createdAt DateTime @default(now())
+  actor User? @relation("ActorLogs", fields: [actorId], references: [id], onDelete: SetNull)
+  @@index([entityType, entityId, createdAt])
+  @@map("audit_logs")
+}
