@@ -13,3 +13,7 @@ El modo `shared` delega la validación de sesiones al servicio central. La API c
 7. Despliega ambas versiones juntas después de validar las rutas. Conserva un respaldo y la versión anterior. Para volver al modo anterior, coordina la reversión de la API y la web; las cuentas sin contraseña local no podrán iniciar sesión en el modo anterior.
 
 La carga de documentos y el alta de perfiles nuevos requieren que el administrador prepare el perfil vinculado y el estado correspondiente. El registro público heredado queda deshabilitado en modo compartido. La configuración externa y la vinculación de perfiles siguen siendo pasos necesarios para activar el modo en producción.
+
+## Imágenes de migración
+
+Cada release publica la imagen de aplicación con la etiqueta del commit y una imagen de migración con el sufijo `-migrate`. Ejecuta la segunda como tarea única con la cuenta de migración y su archivo de entorno protegido. El contenedor de aplicación utiliza la cuenta de ejecución sin privilegios DDL. El flujo manual **Export Community images** permite descargar ambas imágenes con su suma SHA-256 para recuperar el servidor sin un token permanente de GHCR.

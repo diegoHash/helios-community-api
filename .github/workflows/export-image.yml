@@ -1,0 +1,41 @@
+name: Export Community images
+on:
+  workflow_dispatch:
+    inputs:
+      image_sha:
+        description: Full commit SHA of the release
+        required: true
+        type: string
+permissions:
+  contents: read
+  packages: read
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate SHA
+        env:
+          SHA: ${{ inputs.image_sha }}
+        run: '[[ "$SHA" =~ ^[0-9a-f]{40}$ ]]'
+      - name: Log in to GHCR
+        uses: docker/login-action@9780b0c442fbb1117ed29e0efdff1e18412f7567
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Export release
+        env:
+          SHA: ${{ inputs.image_sha }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/diegohash/helios-community-api:$SHA"
+          docker pull --platform linux/amd64 "$image"
+          docker pull --platform linux/amd64 "$image-migrate"
+          docker save "$image" "$image-migrate" | gzip -n > "community-$SHA.tar.gz"
+          sha256sum "community-$SHA.tar.gz" > "community-$SHA.tar.gz.sha256"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: community-${{ inputs.image_sha }}
+          path: community-*.tar.gz*
+          if-no-files-found: error
+          retention-days: 7

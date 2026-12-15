@@ -22,6 +22,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: docker build -t container-verification .
+      - run: docker build --target migration -t migration-verification .
   publish:
     if: github.event_name == 'push'
     needs: verify
@@ -42,3 +43,5 @@ jobs:
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
           docker build -t "$IMAGE:$RELEASE_SHA" .
           docker push "$IMAGE:$RELEASE_SHA"
+          docker build --target migration -t "$IMAGE:$RELEASE_SHA-migrate" .
+          docker push "$IMAGE:$RELEASE_SHA-migrate"
