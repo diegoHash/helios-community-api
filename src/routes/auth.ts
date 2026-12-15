@@ -4,7 +4,8 @@ import { z } from 'zod';
 import { createHash, randomBytes } from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
 import { cleanText, normalizeEmail } from '../lib/text.js';
-import { authenticate, allow } from '../lib/access.js';
+import { identify, allow } from '../lib/access.js';
+import { env } from '../config.js';
 
 const safe = (max: number) => z.string().min(1).max(max).transform(cleanText).refine(Boolean, 'Campo requerido');
 const registerSchema = z.object({
@@ -16,6 +17,12 @@ const registerSchema = z.object({
 });
 
 export async function authRoutes(app: FastifyInstance) {
+  app.addHook('onRequest', async (request, reply) => {
+    if (env.SESSION_AUTH_MODE === 'shared' &&
+        ['/v1/auth/register', '/v1/auth/login', '/v1/auth/refresh', '/v1/auth/logout', '/v1/admins'].includes(request.routeOptions.url ?? '')) {
+      return reply.code(410).send({ error: 'Gestiona la identidad y la sesiÃ³n desde los servicios centrales' });
+    }
+  });
   app.post('/auth/register', { config: { rateLimit: { max: 5, timeWindow: '1 hour' } } }, async (request, reply) => {
     const input = registerSchema.parse(request.body);
     const passwordHash = await argon2.hash(input.password, { type: argon2.argon2id });
@@ -28,7 +35,7 @@ export async function authRoutes(app: FastifyInstance) {
       const uploadToken = app.jwt.sign({ sub: user.id, role: user.role, status: user.status }, { expiresIn: '30m' });
       return reply.code(201).send({ userId: user.id, status: user.status, uploadToken });
     } catch (error: any) {
-      if (error?.code === 'P2002') return reply.conflict('El correo, cédula o inmueble ya está registrado');
+      if (error?.code === 'P2002') return reply.conflict('El correo, cÃ©dula o inmueble ya estÃ¡ registrado');
       throw error;
     }
   });
@@ -36,7 +43,7 @@ export async function authRoutes(app: FastifyInstance) {
   app.post('/auth/login', { config: { rateLimit: { max: 10, timeWindow: '15 minutes' } } }, async (request, reply) => {
     const input = z.object({ email: z.string().email().transform(normalizeEmail), password: z.string().min(1).max(128) }).parse(request.body);
     const user = await prisma.user.findUnique({ where: { email: input.email }, include: { properties: { where: { active: true } } } });
-    if (!user || !(await argon2.verify(user.passwordHash, input.password))) return reply.unauthorized('Credenciales inválidas');
+    if (!user || !user.passwordHash || !(await argon2.verify(user.passwordHash, input.password))) return reply.unauthorized('Credenciales invÃ¡lidas');
     if (user.status !== 'APPROVED') return reply.code(403).send({ error: 'Cuenta pendiente, rechazada o deshabilitada', status: user.status, reason: user.rejectionReason });
     const token = app.jwt.sign({ sub: user.id, role: user.role, status: user.status }, { expiresIn: '15m' });
     const refresh = randomBytes(48).toString('base64url');
@@ -47,9 +54,9 @@ export async function authRoutes(app: FastifyInstance) {
 
   app.post('/auth/refresh', async (request, reply) => {
     const raw = request.cookies.helios_refresh;
-    if (!raw) return reply.unauthorized('Sesión de renovación ausente');
+    if (!raw) return reply.unauthorized('SesiÃ³n de renovaciÃ³n ausente');
     const session = await prisma.authSession.findUnique({ where: { tokenHash: digest(raw) }, include: { user: { include: { properties: { where: { active: true } } } } } });
-    if (!session || session.revokedAt || session.expiresAt <= new Date() || session.user.status !== 'APPROVED') return reply.unauthorized('Sesión de renovación inválida');
+    if (!session || session.revokedAt || session.expiresAt <= new Date() || session.user.status !== 'APPROVED') return reply.unauthorized('SesiÃ³n de renovaciÃ³n invÃ¡lida');
     const next = randomBytes(48).toString('base64url');
     await prisma.$transaction([prisma.authSession.update({ where: { id: session.id }, data: { revokedAt: new Date() } }), prisma.authSession.create({ data: { userId: session.userId, tokenHash: digest(next), expiresAt: new Date(Date.now() + 30 * 86_400_000) } })]);
     reply.setCookie('helios_refresh', next, refreshCookie());
@@ -63,7 +70,7 @@ export async function authRoutes(app: FastifyInstance) {
     return reply.code(204).send();
   });
 
-  app.get('/auth/me', { preHandler: authenticate }, async request => {
+  app.get('/auth/me', { preHandler: identify }, async request => {
     const user = await prisma.user.findUniqueOrThrow({ where: { id: request.user.sub }, include: { properties: { where: { active: true } } } });
     return publicUser(user);
   });

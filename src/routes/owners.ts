@@ -2,13 +2,14 @@ import type { FastifyInstance } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
-import { allow } from '../lib/access.js';
+import { allow, identify } from '../lib/access.js';
 import { assertImage, createUploadUrl, createViewUrl, verifyUploadedImage } from '../lib/storage.js';
 import { audit } from './auth.js';
 
 export async function ownerRoutes(app: FastifyInstance) {
   app.post('/uploads/presign', async (request, reply) => {
-    try { await request.jwtVerify(); } catch { return reply.unauthorized('Token de carga inválido'); }
+    await identify(request, reply);
+    if (reply.sent) return;
     const input = z.object({ kind: z.enum(['ID_FRONT', 'SELFIE', 'CONSULTATION_HEADER']), mimeType: z.string(), sizeBytes: z.number().int() }).parse(request.body);
     assertImage(input.mimeType, input.sizeBytes);
     if (input.kind === 'CONSULTATION_HEADER' && !['ROOT', 'ADMIN'].includes(request.user.role)) return reply.forbidden();
@@ -19,7 +20,8 @@ export async function ownerRoutes(app: FastifyInstance) {
   });
 
   app.post('/kyc/documents', async (request, reply) => {
-    try { await request.jwtVerify(); } catch { return reply.unauthorized(); }
+    await identify(request, reply);
+    if (reply.sent) return;
     if (request.user.role !== 'OWNER') return reply.forbidden();
     const input = z.object({ type: z.enum(['ID_FRONT', 'SELFIE']), objectKey: z.string().max(500), mimeType: z.string(), sizeBytes: z.number().int() }).parse(request.body);
     assertImage(input.mimeType, input.sizeBytes);
