@@ -6,6 +6,9 @@ const schema = z.object({
   HOST: z.string().default('0.0.0.0'),
   DATABASE_URL: z.string().min(1),
   JWT_SECRET: z.string().min(32),
+  SESSION_AUTH_MODE: z.enum(['legacy', 'shared']).default('legacy'),
+  SESSION_INTROSPECTION_URL: z.string().url().optional(),
+  SESSION_INTERNAL_TOKEN: z.string().min(32).optional(),
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
   AWS_REGION: z.string().default('us-west-1'),
   S3_BUCKET: z.string().min(3),
@@ -18,3 +21,7 @@ const schema = z.object({
 });
 
 export const env = schema.parse(process.env);
+if (env.SESSION_AUTH_MODE === 'shared' &&
+    (!env.SESSION_INTROSPECTION_URL || !env.SESSION_INTERNAL_TOKEN)) {
+  throw new Error('Shared session mode requires introspection URL and internal token');
+}
